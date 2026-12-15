@@ -1,0 +1,97 @@
+# On a vX.Y.Z tag: builds the binaries, creates the GitHub release and, if the
+# CARGO_REGISTRY_TOKEN secret is present, publishes to crates.io.
+# When started manually, it only builds the binaries.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # The oldest Ubuntu version keeps the binaries compatible with
+          # more distributions.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+      - name: Install libnfc (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libnfc-dev pkg-config
+      - name: Install libnfc (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libnfc pkgconf
+      - name: Update Rust
+        run: rustup update stable && rustup default stable
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Prepare the archive
+        run: |
+          name="ntag-studio-$GITHUB_REF_NAME-${{ matrix.target }}"
+          name="${name//\//-}"
+          mkdir "$name"
+          cp target/release/ntag-studio README.md LICENSE "$name"
+          tar czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: ntag-studio-*.tar.gz*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+
+  crates-io:
+    if: github.ref_type == 'tag'
+    needs: release
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish to crates.io
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::notice::CARGO_REGISTRY_TOKEN secret not set: crates.io publishing skipped"
+            exit 0
+          fi
+          sudo apt-get update && sudo apt-get install -y libnfc-dev pkg-config
+          rustup update stable && rustup default stable
+          cargo publish --locked
