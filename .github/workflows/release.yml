@@ -1,4 +1,4 @@
-# On a vX.Y.Z tag: builds the binaries, creates the GitHub release and, if the
+# On a X.Y.Z tag: builds the binaries, creates the GitHub release and, if the
 # CARGO_REGISTRY_TOKEN secret is present, publishes to crates.io.
 # When started manually, it only builds the binaries: they can be downloaded from
 # the page of the run, under Artifacts.
@@ -6,7 +6,7 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
             exit 1
           fi
