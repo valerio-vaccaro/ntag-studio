@@ -133,6 +133,7 @@ impl App {
         }
     }
 
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn closer(&self) -> Closer {
         self.worker.closer()
     }

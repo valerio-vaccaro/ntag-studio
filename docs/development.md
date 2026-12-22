@@ -34,8 +34,11 @@ GitHub Pages publishes them from the `main` branch: in **Settings → Pages** ch
 2. Create and push the matching tag:
 
    ```sh
-   git tag v0.1.0 && git push origin v0.1.0
+   git tag v0.1.1 && git push origin v0.1.1
    ```
 
-The *Release* action builds the binaries and attaches them to a GitHub release. If
+The *Release* action builds the binaries for Linux, macOS and Windows and attaches them to a GitHub release. If
 the repository has the `CARGO_REGISTRY_TOKEN` secret, it also publishes to crates.io.
+
+To get the binaries without a release, start *Release* by hand from the **Actions**
+tab: they are attached to the run, under *Artifacts*.

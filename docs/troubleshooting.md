@@ -24,6 +24,16 @@ nav_order: 6
 
   For serial readers, your user must belong to the `dialout` group.
 
+### Windows
+
+- PN53x USB readers (such as the SCL3711) need the WinUSB driver, which
+  [Zadig](https://zadig.akeo.ie/) can install. Other programs that use the reader
+  through its original driver stop seeing it.
+- The ACR122U is also looked for through the Windows smart card service, with its
+  original driver.
+- For serial readers, set an environment variable before starting the app:
+  `LIBNFC_DEVICE=pn532_uart:COM3`.
+
 ## The reader was unplugged
 
 The app reports it within a couple of seconds and keeps looking for it until you plug

@@ -1,6 +1,7 @@
 # On a vX.Y.Z tag: builds the binaries, creates the GitHub release and, if the
 # CARGO_REGISTRY_TOKEN secret is present, publishes to crates.io.
-# When started manually, it only builds the binaries.
+# When started manually, it only builds the binaries: they can be downloaded from
+# the page of the run, under Artifacts.
 name: Release
 
 on:
@@ -14,6 +15,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           # The oldest Ubuntu version keeps the binaries compatible with
@@ -26,7 +28,12 @@ jobs:
             target: aarch64-apple-darwin
           - os: macos-15-intel
             target: x86_64-apple-darwin
+          - os: windows-2025
+            target: x86_64-pc-windows-gnullvm
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag matches the version
@@ -43,8 +50,44 @@ jobs:
       - name: Install libnfc (macOS)
         if: runner.os == 'macOS'
         run: brew install libnfc pkgconf
+      - name: Install MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            bzip2
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-libusb
+            mingw-w64-clang-x86_64-libusb-compat
+            mingw-w64-clang-x86_64-pkgconf
+      - name: Build libnfc (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: .github/scripts/build-libnfc-windows.sh "$(cygpath -u "$RUNNER_TEMP")/libnfc"
       - name: Update Rust
         run: rustup update stable && rustup default stable
+      - name: Configure Rust (Windows)
+        if: runner.os == 'Windows'
+        env:
+          MSYS2: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          rustup target add ${{ matrix.target }}
+          bin="$(cygpath -m "$MSYS2")/clang64/bin"
+          libnfc="$(cygpath -m "$RUNNER_TEMP")/libnfc"
+          {
+            echo "CARGO_BUILD_TARGET=${{ matrix.target }}"
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=$bin/clang.exe"
+            # Links the C runtime libraries into the program.
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS=-C target-feature=+crt-static"
+            echo "PKG_CONFIG=$bin/pkgconf.exe"
+            echo "PKG_CONFIG_PATH=$libnfc/lib/pkgconfig"
+            echo "PKG_CONFIG_ALLOW_CROSS=1"
+          } >> "$GITHUB_ENV"
+          # The tests need libnfc.dll.
+          cygpath -w "$libnfc/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked
       - run: cargo build --locked --release
       - name: Prepare the archive
@@ -52,13 +95,26 @@ jobs:
           name="ntag-studio-$GITHUB_REF_NAME-${{ matrix.target }}"
           name="${name//\//-}"
           mkdir "$name"
-          cp target/release/ntag-studio README.md LICENSE "$name"
-          tar czf "$name.tar.gz" "$name"
-          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          cp README.md LICENSE "$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            libnfc="$(cygpath -u "$RUNNER_TEMP")/libnfc"
+            cp "target/${{ matrix.target }}/release/ntag-studio.exe" "$name"
+            cp "$libnfc/bin/libnfc.dll" "$libnfc"/COPYING.* "$name"
+            archive="$name.zip"
+            7z a "$archive" "$name"
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            cp target/release/ntag-studio "$name"
+            archive="$name.tar.gz"
+            tar czf "$archive" "$name"
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: ntag-studio-*.tar.gz*
+          path: |
+            ntag-studio-*.tar.gz*
+            ntag-studio-*.zip*
           if-no-files-found: error
 
   release:

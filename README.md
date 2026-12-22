@@ -48,8 +48,9 @@ cargo install ntag-studio
 ```
 
 The [releases](https://github.com/valerio-vaccaro/ntag-studio/releases) provide
-binaries for Linux and macOS (x86-64 and ARM64). They still need libnfc: on Debian
-and Ubuntu the `libnfc6` package is enough.
+binaries for Linux and macOS (x86-64 and ARM64) and Windows (x86-64). On Linux and
+macOS they still need libnfc: on Debian and Ubuntu the `libnfc6` package is enough.
+The Windows archive includes it.
 
 To try the app without a reader, `ntag-studio --sim` adds simulated tags of every
 configurable type.
